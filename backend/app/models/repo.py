@@ -12,6 +12,7 @@ class Repo(Base, TimestampMixin):
     full_name: Mapped[str] = mapped_column(String(512), index=True)  # owner/name
     index_status: Mapped[str] = mapped_column(String(32), default="queued")
     indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    indexed_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     user = relationship("User", back_populates="repos")
 
