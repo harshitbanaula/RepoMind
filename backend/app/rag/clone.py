@@ -41,6 +41,20 @@ async def _run(cmd: list[str], cwd: Path | None = None) -> tuple[int, bytes, byt
     return proc.returncode, out, err
 
 
+async def current_commit_sha(repo_dir: Path) -> str:
+    """Return the commit currently checked out in a cloned repository."""
+    rc, out, err = await _run(["git", "rev-parse", "HEAD"], cwd=repo_dir)
+    if rc != 0:
+        raise RuntimeError(
+            f"git rev-parse HEAD failed: {err.decode(errors='ignore')[:200]}"
+        )
+
+    sha = out.decode("ascii", errors="strict").strip()
+    if not sha or any(char not in "0123456789abcdefABCDEF" for char in sha):
+        raise RuntimeError("git rev-parse HEAD returned an invalid commit SHA")
+    return sha
+
+
 async def clone_or_fetch(full_name: str, token: str, user_id: int, repo_id: int) -> Path:
     dest = repo_path(user_id, repo_id)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -54,7 +68,9 @@ async def clone_or_fetch(full_name: str, token: str, user_id: int, repo_id: int)
         rc, _, err = await _run(["git", "fetch", "--depth", "1", "origin"], cwd=dest)
         if rc != 0:
             raise RuntimeError(f"git fetch failed: {err.decode(errors='ignore')[:200]}")
-        await _run(["git", "reset", "--hard", "FETCH_HEAD"], cwd=dest)
+        rc, _, err = await _run(["git", "reset", "--hard", "FETCH_HEAD"], cwd=dest)
+        if rc != 0:
+            raise RuntimeError(f"git reset failed: {err.decode(errors='ignore')[:200]}")
         log.info("repo_fetched", full_name=full_name, user_id=user_id, repo_id=repo_id)
     else:
         if dest.exists():

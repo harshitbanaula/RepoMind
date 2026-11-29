@@ -7,7 +7,7 @@ from app.core.logging import get_logger
 from app.models.repo import Repo
 from app.rag import bm25_index, vector_store
 from app.rag.chunker import Chunk, chunk_file
-from app.rag.clone import clone_or_fetch, iter_source_files, repo_path
+from app.rag.clone import current_commit_sha, clone_or_fetch, iter_source_files, repo_path
 from app.rag.embeddings import embed_texts
 
 log = get_logger(__name__)
@@ -15,7 +15,10 @@ BATCH = 128
 
 
 async def _set_status(db: AsyncSession, repo_id: int, status: str) -> None:
-    await db.execute(update(Repo).where(Repo.id == repo_id).values(index_status=status))
+    await db.execute(
+        update(Repo).where(Repo.id == repo_id)
+        .values(index_status=status, indexed_sha=None)
+    )
     await db.commit()
 
 
@@ -23,6 +26,7 @@ async def index_repo(db: AsyncSession, user_id: int, repo_id: int,full_name: str
     await _set_status(db, repo_id, "indexing")
     try:
         root = await clone_or_fetch(full_name, token, user_id, repo_id)
+        indexed_sha = await current_commit_sha(root)
 
         # wipe previous vectors for this repo before re-indexing
         await vector_store.delete_collection(user_id, repo_id)
@@ -54,7 +58,11 @@ async def index_repo(db: AsyncSession, user_id: int, repo_id: int,full_name: str
 
         await db.execute(
             update(Repo).where(Repo.id == repo_id)
-            .values(index_status="ready", indexed_at=datetime.now(timezone.utc))
+            .values(
+                index_status="ready",
+                indexed_at=datetime.now(timezone.utc),
+                indexed_sha=indexed_sha,
+            )
         )
         await db.commit()
         log.info("index_ready", user_id=user_id, repo_id=repo_id,chunks=len(all_chunks), path=str(repo_path(user_id, repo_id)))

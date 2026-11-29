@@ -1,6 +1,8 @@
 import json
 import pytest
 from fastapi.testclient import TestClient
+from app.api.deps import get_current_user
+from app.core.db import get_db
 
 from app.main import app
 from app.api import ask as ask_mod
@@ -13,7 +15,7 @@ async def test_ask_stream(monkeypatch):
         id = 1
         github_id = 42
 
-    async def fake_user(*_, **__):
+    async def fake_user():
         return FakeUser()
 
     class FakeRepo:
@@ -37,9 +39,11 @@ async def test_ask_stream(monkeypatch):
         async def astream(self, _msgs):
             for tok in ["Hello ", "world"]:
                 yield FakeChunk(tok)
+    async def fake_db():
+        return FakeDB()
 
-    monkeypatch.setattr(ask_mod, "get_current_user", fake_user)
-    monkeypatch.setattr(ask_mod, "get_db", lambda: FakeDB())
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, fake_user)
+    monkeypatch.setitem(app.dependency_overrides, get_db, fake_db)
     monkeypatch.setattr(ask_mod, "hybrid_search", fake_search)
     monkeypatch.setattr(ask_mod, "ChatGroq", FakeLLM)
 
